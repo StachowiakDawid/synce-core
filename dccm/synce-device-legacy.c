@@ -55,6 +55,10 @@ synce_device_legacy_send_ping(gpointer data)
   SynceDevicePrivate *priv = SYNCE_DEVICE_GET_PRIVATE (SYNCE_DEVICE(self));
   SynceDeviceLegacyPrivate *priv_legacy = SYNCE_DEVICE_LEGACY_GET_PRIVATE (self);
 
+  /* The device manager disposes a session the device has replaced. */
+  if (priv->dispose_has_run)
+    return FALSE;
+
   guint32 ping = GUINT32_TO_LE(DCCM_PING);
 
   GError *error = NULL;

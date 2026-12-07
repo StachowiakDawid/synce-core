@@ -298,6 +298,27 @@ synce_device_manager_client_connected_cb(GSocketService *server,
   g_debug("%s: have a connection to port %d", G_STRFUNC, local_port);
 
   if (local_port == 5679) {
+    if (deventry->device && SYNCE_IS_DEVICE_LEGACY(deventry->device)) {
+      /*
+       * A legacy (pre-WM5) device that drops its control connection opens a
+       * new one on 5679 at once. Retire the old session and start afresh
+       * instead of rejecting the new connection.
+       */
+      SynceDevice *old = deventry->device;
+      g_message("%s: %s reconnected on port 5679, replacing the old session", G_STRFUNC, deventry->device_path);
+      g_signal_handlers_disconnect_by_data(old, self);
+      gchar *old_path = NULL;
+      g_object_get(old, "object-path", &old_path, NULL);
+      if (old_path) {
+        g_signal_emit (self, SYNCE_DEVICE_MANAGER_GET_CLASS(SYNCE_DEVICE_MANAGER(self))->signals[SYNCE_DEVICE_MANAGER_DEVICE_DISCONNECTED], 0, old_path);
+        synce_dbus_device_manager_emit_device_disconnected(priv->interface, old_path);
+        g_free(old_path);
+      }
+      g_object_run_dispose(G_OBJECT(old));
+      /* Not unreffed: its ping timer still holds the pointer and stops
+       * itself once it sees the object disposed. */
+      deventry->device = NULL;
+    }
     if (!(deventry->device)) {
       /*
        * should close the socket listener on port 990 here, but can't see how to

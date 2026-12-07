@@ -1,0 +1,63 @@
+#!/bin/sh
+# Run SynCE's dccm on macOS without udev or a system D-Bus.
+#   macos/synce-mac.sh start [device_ip] [local_ip]   (defaults 169.254.2.1 169.254.2.2)
+#   macos/synce-mac.sh stop
+#   macos/synce-mac.sh env    -> prints the export line for the synce-* tools
+set -e
+TOP=$(cd "$(dirname "$0")/.." && pwd)
+RUN="$TOP/_run"
+PREFIX="$TOP/_install"
+SOCK="$RUN/system_bus_socket"
+ADDR="unix:path=$SOCK"
+
+case "${1:-start}" in
+  env)
+    echo "export DBUS_SYSTEM_BUS_ADDRESS=$ADDR PATH=$PREFIX/bin:\$PATH"
+    ;;
+  stop)
+    for p in dccm dbus; do
+      if [ -f "$RUN/$p.pid" ]; then kill "$(cat "$RUN/$p.pid")" 2>/dev/null || true; rm -f "$RUN/$p.pid"; fi
+    done
+    rm -f "$SOCK"
+    echo "stopped"
+    ;;
+  start)
+    DEV_IP=${2:-169.254.2.1}; LOCAL_IP=${3:-169.254.2.2}
+    IFACE=$(ifconfig | awk -v ip="$LOCAL_IP" '/^[a-z]/{i=$1} $1=="inet" && $2==ip {sub(":","",i); print i}')
+    [ -n "$IFACE" ] || { echo "no interface has $LOCAL_IP; is the RNDIS link up?" >&2; exit 1; }
+    mkdir -p "$RUN" "$PREFIX/var/run"
+    cat > "$RUN/dbus.conf" <<CONF
+<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-BUS Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>system</type>
+  <listen>$ADDR</listen>
+  <auth>EXTERNAL</auth>
+  <policy user="$(id -un)">
+    <allow own="*"/>
+    <allow send_destination="*"/>
+    <allow receive_sender="*"/>
+  </policy>
+  <policy context="default">
+    <deny own="*"/>
+    <deny send_destination="*"/>
+    <allow send_destination="org.freedesktop.DBus"/>
+  </policy>
+</busconfig>
+CONF
+    "$0" stop >/dev/null
+    dbus-daemon --config-file="$RUN/dbus.conf" --fork --print-pid > "$RUN/dbus.pid"
+    export DBUS_SYSTEM_BUS_ADDRESS="$ADDR"
+    "$PREFIX/libexec/dccm" -f -l 6 > "$RUN/dccm.log" 2>&1 &
+    echo $! > "$RUN/dccm.pid"
+    i=0
+    until dbus-send --system --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.NameHasOwner string:org.synce.dccm 2>/dev/null | grep -q "boolean true"; do
+      i=$((i+1)); [ $i -gt 50 ] && { echo "dccm did not register on the bus; see $RUN/dccm.log" >&2; exit 1; }
+      sleep 0.2
+    done
+    dbus-send --system --print-reply --dest=org.synce.dccm /org/synce/dccm/DeviceManagerControl \
+      org.synce.dccm.DeviceManager.Control.DeviceConnected \
+      string:"/macos/$IFACE" string:"$DEV_IP" string:"$LOCAL_IP" boolean:true >/dev/null
+    echo "dccm pid $(cat "$RUN/dccm.pid"), device $DEV_IP via $IFACE ($LOCAL_IP); log: $RUN/dccm.log"
+    ;;
+esac

@@ -20,6 +20,26 @@
 #include "synce-device-legacy.h"
 #include "utils.h"
 
+#ifdef __APPLE__
+/*
+ * macOS lets unprivileged processes bind ports below 1024 only on the
+ * wildcard address.  When not running as root, listen on INADDR_ANY and
+ * filter incoming connections by local address instead.
+ */
+static gboolean
+use_wildcard_listen(void)
+{
+  return geteuid() != 0;
+}
+#else
+static gboolean
+use_wildcard_listen(void)
+{
+  return FALSE;
+}
+#endif
+
+
 static void     synce_device_manager_initable_iface_init (GInitableIface  *iface);
 static gboolean synce_device_manager_initable_init       (GInitable       *initable,
 							  GCancellable    *cancellable,
@@ -261,6 +281,18 @@ synce_device_manager_client_connected_cb(GSocketService *server,
     return TRUE;
   }
   guint local_port = g_inet_socket_address_get_port(G_INET_SOCKET_ADDRESS(local_inet_addr));
+  if (use_wildcard_listen()) {
+    gchar *conn_local_ip = g_inet_address_to_string(g_inet_socket_address_get_address(G_INET_SOCKET_ADDRESS(local_inet_addr)));
+    gboolean ours = (g_strcmp0(conn_local_ip, deventry->local_ip) == 0);
+    if (!ours)
+      g_warning("%s: rejecting connection to %s:%d, device interface is %s", G_STRFUNC, conn_local_ip, local_port, deventry->local_ip);
+    g_free(conn_local_ip);
+    if (!ours) {
+      g_object_unref(local_inet_addr);
+      g_io_stream_close(G_IO_STREAM(conn), NULL, NULL);
+      return TRUE;
+    }
+  }
   g_object_unref(local_inet_addr);
 
   g_debug("%s: have a connection to port %d", G_STRFUNC, local_port);
@@ -350,6 +382,7 @@ synce_device_manager_create_device(SynceDeviceManager *self,
   g_return_val_if_fail(priv->inited && !(priv->dispose_has_run), FALSE);
 
   GSocketAddress *sock_address = NULL;
+  GInetAddress *listen_addr = NULL;
   GError *error = NULL;
 
   g_debug("%s: found device interface for %s", G_STRFUNC, deventry->device_path);
@@ -362,7 +395,10 @@ synce_device_manager_create_device(SynceDeviceManager *self,
     goto error_exit;
   }
 
-  sock_address = g_inet_socket_address_new(local_addr, 990);
+  listen_addr = use_wildcard_listen() ?
+    g_inet_address_new_any(G_SOCKET_FAMILY_IPV4) : g_object_ref(local_addr);
+
+  sock_address = g_inet_socket_address_new(listen_addr, 990);
   if (!(g_socket_listener_add_address(G_SOCKET_LISTENER(deventry->server),
 				 sock_address, G_SOCKET_TYPE_STREAM, G_SOCKET_PROTOCOL_TCP,
 				 NULL, NULL, &error))) {
@@ -372,7 +408,7 @@ synce_device_manager_create_device(SynceDeviceManager *self,
   }
 
   g_object_unref(sock_address);
-  sock_address = g_inet_socket_address_new(local_addr, 5679);
+  sock_address = g_inet_socket_address_new(listen_addr, 5679);
   if (!(g_socket_listener_add_address(G_SOCKET_LISTENER(deventry->server),
 				 sock_address, G_SOCKET_TYPE_STREAM, G_SOCKET_PROTOCOL_TCP,
 				 NULL, NULL, &error))) {
@@ -382,6 +418,8 @@ synce_device_manager_create_device(SynceDeviceManager *self,
   }
 
   g_object_unref(sock_address);
+  g_object_unref(listen_addr);
+  listen_addr = NULL;
 
   g_signal_connect(deventry->server, "incoming", G_CALLBACK(synce_device_manager_client_connected_cb), self);
 
@@ -400,6 +438,7 @@ synce_device_manager_create_device(SynceDeviceManager *self,
 
  error_exit:
   if (sock_address) g_object_unref(sock_address);
+  if (listen_addr) g_object_unref(listen_addr);
   if (deventry->server) g_object_unref(deventry->server);
 
   return FALSE;
@@ -432,7 +471,7 @@ synce_device_manager_check_interfaces_cb (gpointer userdata)
     }
 
     GInetAddress *local_addr = g_inet_address_new_from_string(local_ip);
-    GInetSocketAddress *sockaddr = G_INET_SOCKET_ADDRESS(g_inet_socket_address_new(local_addr, 990));
+    GInetSocketAddress *sockaddr = G_INET_SOCKET_ADDRESS(g_inet_socket_address_new(local_addr, use_wildcard_listen() ? 0 : 990));
 
     if (g_socket_bind(socket, G_SOCKET_ADDRESS(sockaddr), TRUE, &error)) {
       g_debug("%s: address ready", G_STRFUNC);

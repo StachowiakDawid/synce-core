@@ -142,11 +142,13 @@ AM_CONDITIONAL(ENABLE_UDEV, test "x$udev" = "x1")
 PKG_CHECK_MODULES(GUDEV, gudev-1.0, have_gudev=1, have_gudev=0)
 AC_DEFINE_UNQUOTED(HAVE_GUDEV, $have_gudev, [Define to 1 for libgudev support.])
 
-PKG_CHECK_MODULES(UDEV, udev)
+dnl udev itself is optional: without it (e.g. on macOS) dccm is driven
+dnl through its D-Bus control interface instead of the udev scripts.
+PKG_CHECK_MODULES(UDEV, udev, have_udev=yes, have_udev=no)
 
 dnl Find the path to udevadm
 AC_PATH_PROG([UDEVADMPATH], [udevadm], [no])
-if test "x$UDEVADMPATH" = "xno"; then
+if test "x$UDEVADMPATH" = "xno" -a "x$have_udev" = "xyes"; then
     AC_MSG_ERROR([Failed to find udevadm in PATH, is it installed ?])
 fi
 
@@ -155,7 +157,8 @@ AC_MSG_CHECKING([udev dir])
 AC_ARG_WITH(udev-dir, [  --with-udev-dir=PATH     Location of the udev config.],
        with_udev_dir="$withval", with_udev_dir="no")
 if test "x${with_udev_dir}" = "xno"; then
-    udev_dir="`pkg-config --variable=udevdir udev`"
+    udev_dir="`pkg-config --variable=udevdir udev 2>/dev/null`"
+    test -n "$udev_dir" || udev_dir='${prefix}/lib/udev'
     AC_MSG_RESULT([$udev_dir])
 else
     udev_dir="$with_udev_dir"

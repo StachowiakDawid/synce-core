@@ -24,7 +24,15 @@ case "${1:-start}" in
   start)
     DEV_IP=${2:-169.254.2.1}; LOCAL_IP=${3:-169.254.2.2}
     IFACE=$(ifconfig | awk -v ip="$LOCAL_IP" '/^[a-z]/{i=$1} $1=="inet" && $2==ip {sub(":","",i); print i}')
-    [ -n "$IFACE" ] || { echo "no interface has $LOCAL_IP; is the RNDIS link up?" >&2; exit 1; }
+    if [ -z "$IFACE" ]; then
+      if [ "$LOCAL_IP" = 192.168.131.102 ]; then
+        # USB-serial: register now; dccm waits until pppd brings ppp0 up.
+        IFACE=ppp0
+        echo "ppp0 not up yet; dccm will wait for it (start macos/synce-serial.sh)"
+      else
+        echo "no interface has $LOCAL_IP; is the RNDIS link up?" >&2; exit 1
+      fi
+    fi
     # On a PPP link (USB serial mode, macos/synce-serial.sh) the device
     # connects by itself; only RNDIS needs dccm to wake it up.
     case "$IFACE" in ppp*) RNDIS=false ;; *) RNDIS=true ;; esac

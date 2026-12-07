@@ -25,6 +25,9 @@ case "${1:-start}" in
     DEV_IP=${2:-169.254.2.1}; LOCAL_IP=${3:-169.254.2.2}
     IFACE=$(ifconfig | awk -v ip="$LOCAL_IP" '/^[a-z]/{i=$1} $1=="inet" && $2==ip {sub(":","",i); print i}')
     [ -n "$IFACE" ] || { echo "no interface has $LOCAL_IP; is the RNDIS link up?" >&2; exit 1; }
+    # On a PPP link (USB serial mode, macos/synce-serial.sh) the device
+    # connects by itself; only RNDIS needs dccm to wake it up.
+    case "$IFACE" in ppp*) RNDIS=false ;; *) RNDIS=true ;; esac
     mkdir -p "$RUN" "$PREFIX/var/run"
     cat > "$RUN/dbus.conf" <<CONF
 <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-BUS Bus Configuration 1.0//EN"
@@ -57,7 +60,7 @@ CONF
     done
     dbus-send --system --print-reply --dest=org.synce.dccm /org/synce/dccm/DeviceManagerControl \
       org.synce.dccm.DeviceManager.Control.DeviceConnected \
-      string:"/macos/$IFACE" string:"$DEV_IP" string:"$LOCAL_IP" boolean:true >/dev/null
+      string:"/macos/$IFACE" string:"$DEV_IP" string:"$LOCAL_IP" boolean:$RNDIS >/dev/null
     echo "dccm pid $(cat "$RUN/dccm.pid"), device $DEV_IP via $IFACE ($LOCAL_IP); log: $RUN/dccm.log"
     ;;
 esac

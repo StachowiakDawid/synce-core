@@ -6,7 +6,7 @@
 #   macos/build.sh --clean         remove build/ and _install/ first
 #   Extra arguments after "--" are passed to configure.
 #
-# Needs: brew install autoconf automake libtool pkg-config glib dbus
+# Needs: brew install autoconf automake libtool pkg-config glib dbus libusb
 set -e
 TOP=$(cd "$(dirname "$0")/.." && pwd)
 BUILD="$TOP/build"
@@ -53,6 +53,14 @@ make install
 
 # dccm hands each client connection over through a unix socket here.
 mkdir -p "$PREFIX/var/run"
+
+# USB-serial (non-RNDIS) devices: libusb bridge for pppd (macos/synce-serial.sh).
+if pkg-config --exists libusb-1.0; then
+  cc -O2 -Wall -o "$PREFIX/bin/usbserial-bridge" "$TOP/macos/usbserial-bridge.c" \
+    $(pkg-config --cflags --libs libusb-1.0) -lpthread
+else
+  echo "libusb-1.0 not found: skipping usbserial-bridge (brew install libusb)" >&2
+fi
 
 echo
 echo "Installed into $PREFIX"

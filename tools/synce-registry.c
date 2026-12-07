@@ -467,8 +467,10 @@ int list_key(IRAPISession *session, HKEY key, const char* key_path, bool do_recu
   value_name_wide = malloc(sizeof(WCHAR) * lpcbMaxValueNameLen);
   value = malloc(sizeof(BYTE) * lpcbMaxValueLen);
 
-  /* print all of the values */
-  for(i = 0; ; i++)
+  /* print all of the values; bound by the count from CeRegQueryInfoKey,
+     since some keys never return ERROR_NO_MORE_ITEMS over a restricted
+     RAPI connection */
+  for(i = 0; i < (int)lpcValues; i++)
   {
           value_name_wide_size = lpcbMaxValueNameLen;
           value_size = lpcbMaxValueLen;
@@ -498,7 +500,7 @@ int list_key(IRAPISession *session, HKEY key, const char* key_path, bool do_recu
 
   key_name_wide = malloc(sizeof(WCHAR) * lpcbMaxSubKeyLen);
   
-  for(i = 0; ; i++)
+  for(i = 0; i < (int)lpcSubKeys; i++)
   {
           key_name_size = lpcbMaxSubKeyLen;
 

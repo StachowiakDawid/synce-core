@@ -20,3 +20,6 @@ Makefile.in
 /_run/
 /build.log
 /install.log
+
+# Windows CE binaries
+*.dll

@@ -1,3 +1,7 @@
+This is an unofficial fork of synce-core, the main module of the SynCE project
+(https://sourceforge.net/projects/synce/), with changes to build and run it on
+macOS. It is not maintained by the SynCE developers. See "macOS" below.
+
 The purpose of the SynCE project is to provide a means of communication with
 a Windows Mobile, or Windows CE, device from a computer running Linux,
 FreeBSD or a similar operating system.
@@ -21,6 +25,54 @@ See README.contributing for information about contributing to this project.
 See README.design for information about the design of librapi2.
 
 See BUGS for documented limitations of librapi2.
+
+
+macOS
+-----
+
+Tested with an HTC TyTN II (Windows Mobile 6.1) over USB RNDIS.
+
+Install the tools and libraries with Homebrew, then build. Clone into a folder
+without spaces in its path, because autotools builds often fail otherwise.
+
+  brew install autoconf automake libtool pkg-config glib dbus libusb
+  macos/build.sh
+
+This installs everything into _install/ inside the source folder. The Python
+bindings are not built.
+
+RNDIS devices (most Windows Mobile 5 and later devices):
+
+  macOS needs an RNDIS driver, for example TetherKit. When the link is up and
+  this computer has the address 169.254.2.2 on it, run:
+
+    macos/synce-mac.sh start
+    eval "$(macos/synce-mac.sh env)"
+    synce-pstatus
+
+  For other addresses: macos/synce-mac.sh start DEVICE_IP LOCAL_IP
+
+USB serial devices (no RNDIS; USB ID 045e:00ce by default):
+
+  Bring up the PPP link in one terminal. It needs root and keeps running until
+  you press Ctrl-C. For another USB ID, add the vendor and product ID in hex.
+
+    sudo macos/synce-serial.sh
+
+  Then, in another terminal, as yourself:
+
+    macos/synce-mac.sh start 192.168.131.201 192.168.131.102
+    eval "$(macos/synce-mac.sh env)"
+    synce-pstatus
+
+To stop dccm and its private D-Bus daemon: macos/synce-mac.sh stop
+Logs are in _run/.
+
+Network note: macOS only lets programs without root use ports below 1024 on
+all interfaces at once. dccm therefore listens on TCP ports 990 and 5679 on
+every interface, and closes connections that did not arrive on the address of
+the device link. On an untrusted network, block these ports from other
+machines with a firewall, or stop dccm when you are not using it.
 
 
 License

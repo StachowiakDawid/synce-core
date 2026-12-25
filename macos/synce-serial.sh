@@ -28,7 +28,10 @@ LOG="$TOP/_run/ppp.log"
 chown "${SUDO_UID:-0}:${SUDO_GID:-0}" "$LOG" 2>/dev/null || true
 echo "PPP log: $LOG"
 
-exec /usr/sbin/pppd pty "$BRIDGE -v $VID -p $PID -d ${DUMP:-0} pty" \
+# pppd runs the "pty" command through sh, so quote the path for it.
+BRIDGE_Q="'$(printf %s "$BRIDGE" | sed "s/'/'\\\\''/g")'"
+
+exec /usr/sbin/pppd pty "$BRIDGE_Q -v $VID -p $PID -d ${DUMP:-0} pty" \
   nodetach noauth local nocrtscts \
   "$LOCAL_IP:$DEV_IP" ms-dns "$LOCAL_IP" \
   nodefaultroute noproxyarp \

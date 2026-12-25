@@ -8,16 +8,31 @@ TOP=$(cd "$(dirname "$0")/.." && pwd)
 RUN="$TOP/_run"
 PREFIX="$TOP/_install"
 SOCK="$RUN/system_bus_socket"
-ADDR="unix:path=$SOCK"
+# D-Bus addresses need everything but these characters percent-encoded.
+ADDR="unix:path=$(printf %s "$SOCK" | perl -pe 's{([^-0-9A-Za-z_/.])}{sprintf "%%%02x", ord $1}ge')"
+
+# Quote a string for the shell.
+quote() { printf "'%s'" "$(printf %s "$1" | sed "s/'/'\\\\''/g")"; }
+
+# stop_one NAME PROGRAM: stop the process in NAME.pid, but only if it still is
+# PROGRAM. After a crash or reboot the pid may belong to something else.
+stop_one() {
+  [ -f "$RUN/$1.pid" ] || return 0
+  pid=$(cat "$RUN/$1.pid")
+  if [ -n "$pid" ]; then
+    comm=$(ps -p "$pid" -o comm= 2>/dev/null || true)
+    if [ "${comm##*/}" = "$2" ]; then kill "$pid" 2>/dev/null || true; fi
+  fi
+  rm -f "$RUN/$1.pid"
+}
 
 case "${1:-start}" in
   env)
-    echo "export DBUS_SYSTEM_BUS_ADDRESS=$ADDR PATH=$PREFIX/bin:\$PATH"
+    echo "export DBUS_SYSTEM_BUS_ADDRESS=$(quote "$ADDR") PATH=$(quote "$PREFIX/bin"):\"\$PATH\""
     ;;
   stop)
-    for p in dccm dbus; do
-      if [ -f "$RUN/$p.pid" ]; then kill "$(cat "$RUN/$p.pid")" 2>/dev/null || true; rm -f "$RUN/$p.pid"; fi
-    done
+    stop_one dccm dccm
+    stop_one dbus dbus-daemon
     rm -f "$SOCK"
     echo "stopped"
     ;;
